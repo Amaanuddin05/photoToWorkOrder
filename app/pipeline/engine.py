@@ -29,6 +29,25 @@ from app.pipeline.pool import build_candidate_pool
 
 logger = logging.getLogger("siglip.pipeline.engine")
 
+PHOTO_DIR = __import__("pathlib").Path(__file__).resolve().parent.parent / "data" / "photos"
+
+
+def _store_photo(image_bytes: bytes | None, photo_hash: str | None) -> str | None:
+    """Save the post's photo once per content hash; returns the file name for DecisionLog.photoRef."""
+    if not image_bytes or not photo_hash:
+        return None
+    try:
+        fmt = (Image.open(io.BytesIO(image_bytes)).format or "JPEG").upper()
+        name = f"{photo_hash}.{ {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp'}.get(fmt, 'jpg') }"
+        PHOTO_DIR.mkdir(parents=True, exist_ok=True)
+        path = PHOTO_DIR / name
+        if not path.exists():
+            path.write_bytes(image_bytes)
+        return name
+    except Exception as exc:
+        logger.warning("Could not store photo: %s", exc)
+        return None
+
 
 async def process_post(
     *,
@@ -473,7 +492,7 @@ async def process_post(
             log_data: dict[str, Any] = {
                 "description": description,
                 "store_description": settings.STORE_DESCRIPTION,
-                "photo_ref": None,
+                "photo_ref": _store_photo(image_bytes, photo_hash) if getattr(settings, "STORE_PHOTOS", False) else None,
                 "photo_hash": photo_hash,
                 "location": location,
                 "text_top": text_top,

@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # by the next photo request. 0 = keep loaded forever. PRELOAD loads once at startup to fail fast.
     SIGLIP_IDLE_UNLOAD_SECONDS: int = 600
     SIGLIP_PRELOAD: bool = True
+    # Keep a copy of each processed photo (app/data/photos/<sha256>.<ext>, de-duplicated) so the operator UI
+    # can show it with the decision. DecisionLog.photoRef holds the file name.
+    STORE_PHOTOS: bool = True
     SIGLIP_API_KEY: str | None = None
     SIGLIP_MAX_UPLOAD_BYTES: int | None = None
     SIGLIP_MAX_IMAGES_PER_REQUEST: int = 16

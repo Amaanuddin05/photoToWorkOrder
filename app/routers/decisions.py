@@ -65,6 +65,42 @@ async def record_feedback(
     return result
 
 
+@router.get("/decisions/{decision_id}")
+async def get_decision(
+    request: Request,
+    decision_id: int,
+    _auth: None = Depends(_require_auth),
+) -> dict[str, Any]:
+    """Full detail of one decision (scores, candidates, intent, LLM review, timings)."""
+    from app.db import repository as repo
+
+    d = await repo.get_decision_detail(request.app.state.db_pool, decision_id)
+    if d is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "DECISION_NOT_FOUND", "message": f"Decision {decision_id} not found"})
+    return d
+
+
+@router.get("/decisions/{decision_id}/photo")
+async def get_decision_photo(request: Request, decision_id: int):
+    """The stored photo of a decision (operator UI only: <img> tags cannot send the bearer token)."""
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    from app.config import get_settings
+    from app.db import repository as repo
+    from app.pipeline.engine import PHOTO_DIR
+
+    if not get_settings().ENABLE_UI:
+        raise HTTPException(status_code=404, detail="Not available")
+    ref = await repo.get_decision_photo_ref(request.app.state.db_pool, decision_id)
+    if not ref:
+        raise HTTPException(status_code=404, detail="No photo stored for this decision")
+    path = (PHOTO_DIR / Path(ref).name).resolve()
+    if PHOTO_DIR.resolve() not in path.parents or not path.exists():
+        raise HTTPException(status_code=404, detail="Photo file missing")
+    return FileResponse(path)
+
+
 @router.get("/decisions")
 async def list_decisions(
     request: Request,

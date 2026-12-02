@@ -294,6 +294,57 @@ async def get_decision_log(
         }
 
 
+async def get_decision_detail(pool: AsyncConnectionPool, decision_id: int) -> dict[str, Any] | None:
+    """Everything the operator UI shows for one decision."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT d.id, d."createdAt", d.description, d.location, d."photoRef", d.action, d."wouldBeAction",
+                   d.reason, d.confidence, d.gap, d.agree, s.title, d."textTop", d."imageTop",
+                   d."rerankScores", d.models, d.timings, d."configVersion"
+            FROM "DecisionLog" d LEFT JOIN "WoService" s ON s.id = d."topServiceId"
+            WHERE d.id = %s;
+            """,
+            (decision_id,),
+        )
+        r = await cur.fetchone()
+    if not r:
+        return None
+
+    def j(v):
+        if isinstance(v, str):
+            try:
+                return json.loads(v)
+            except Exception:
+                return None
+        return v
+
+    def slim(items, keys):
+        return [{k: it.get(k) for k in keys if k in it} for it in (j(items) or [])][:10]
+
+    models = j(r[15]) or {}
+    return {
+        "id": r[0], "created_at": r[1].isoformat() if r[1] else None, "description": r[2], "location": r[3],
+        "photo_url": f"/v1/decisions/{r[0]}/photo" if r[4] else None,
+        "action": r[5], "would_be_action": r[6], "reason": r[7], "confidence": r[8], "gap": r[9], "agree": r[10],
+        "top_service_title": r[11],
+        "text_top": slim(r[12], ("service", "score", "rank")),
+        "image_top": slim(r[13], ("service", "score", "rank")),
+        "candidates": slim(r[14], ("service", "confidence", "text_score", "text_rank", "image_rank")),
+        "source": models.get("source"), "intent": models.get("intent"), "llm": models.get("llm"),
+        "text_guard": models.get("text_guard"), "agree_mode": models.get("agree_mode"),
+        "models": {k: models.get(k) for k in ("text", "image", "reranker")},
+        "timings": j(r[16]) or {}, "config_version": r[17],
+    }
+
+
+async def get_decision_photo_ref(pool: AsyncConnectionPool, decision_id: int) -> str | None:
+    async with pool.connection() as conn:
+        cur = await conn.execute('SELECT "photoRef" FROM "DecisionLog" WHERE id = %s;', (decision_id,))
+        r = await cur.fetchone()
+    return r[0] if r else None
+
+
 async def update_decision_feedback(
     pool: AsyncConnectionPool,
     decision_id: int,
@@ -571,7 +622,7 @@ async def get_recent_decisions(
             """
             SELECT d.id, d."createdAt", d.description, d.action, d."wouldBeAction",
                    d."topServiceId", s_top.title, d.confidence,
-                   d."finalServiceId", s_final.title, d.timings, d.models, d.reason, d.location
+                   d."finalServiceId", s_final.title, d.timings, d.models, d.reason, d.location, d."photoRef"
             FROM "DecisionLog" d
             LEFT JOIN "WoService" s_top ON d."topServiceId" = s_top.id
             LEFT JOIN "WoService" s_final ON d."finalServiceId" = s_final.id
@@ -614,6 +665,7 @@ async def get_recent_decisions(
             "intent": (models or {}).get("intent"),
             "reason": row[12],
             "location": row[13],
+            "photo_url": f"/v1/decisions/{row[0]}/photo" if row[14] else None,
         })
     return results
 

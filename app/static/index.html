@@ -75,6 +75,25 @@
                  background: rgba(130, 80, 223, 0.15); color: #8250df; border: 1px solid rgba(130, 80, 223, 0.4); white-space: nowrap; }
     .llm-badge.err { background: rgba(207, 34, 46, 0.12); color: #cf222e; border-color: rgba(207, 34, 46, 0.4); }
     .td-reason { color: var(--text-secondary); font-size: 0.78rem; max-width: 280px; }
+    #history-table { width: 100%; border-collapse: collapse; }
+    #history-table td { vertical-align: middle; }
+    #history-table tr.dec-row { cursor: pointer; }
+    #history-table tr.dec-row:hover td { background: var(--bg-subtle); }
+    #history-table tr.dec-row.open td { background: var(--bg-subtle); border-bottom-color: transparent; }
+    .dec-thumb { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; display: block; background: var(--bg-subtle); }
+    .dec-thumb.none { display: flex; align-items: center; justify-content: center; font-size: 0.65rem; color: var(--text-muted); border: 1px dashed var(--border-color); }
+    .dec-desc { font-size: 0.86rem; color: var(--text-primary); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dec-meta { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+    .dec-svc { font-size: 0.82rem; max-width: 220px; }
+    .dec-conf { font-size: 0.72rem; color: var(--text-muted); margin-top: 3px; }
+    .dec-chev { color: var(--text-muted); font-size: 0.8rem; transition: transform 0.15s; display: inline-block; }
+    tr.open .dec-chev { transform: rotate(90deg); }
+    tr.dec-detail > td { background: var(--bg-subtle); padding: 12px 14px 16px; }
+    .dec-detail-grid { display: grid; grid-template-columns: minmax(180px, 300px) 1fr; gap: 16px; }
+    @media (max-width: 700px) { .dec-detail-grid { grid-template-columns: 1fr; } .dec-desc { max-width: 200px; } }
+    .dec-photo { width: 100%; border-radius: 8px; display: block; cursor: zoom-in; }
+    .dec-nophoto { padding: 30px 10px; text-align: center; color: var(--text-muted); font-size: 0.8rem; border: 1px dashed var(--border-color); border-radius: 8px; }
+    .dec-sub { font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); margin: 12px 0 4px; text-transform: uppercase; letter-spacing: 0.03em; }
   </style>
 </head>
 <body>
@@ -243,7 +262,7 @@
     <!-- SCREEN 3: History (Below) -->
     <section id="screen-history" class="card">
       <div class="history-header">
-        <h2 class="history-title">Recent Decisions</h2>
+        <h2 class="history-title">Recent Decisions <span class="form-help-text" style="font-weight: 400;">click a row for details</span></h2>
         <button type="button" class="btn btn-secondary" id="refresh-history-btn" style="padding: 6px 14px; font-size: 0.8rem;">
           &#8635; Refresh
         </button>
@@ -253,16 +272,11 @@
         <table id="history-table">
           <thead>
             <tr>
-              <th>#</th>
-              <th>Time</th>
-              <th>Source</th>
-              <th>Description</th>
+              <th style="width: 52px;"></th>
+              <th>Post</th>
               <th>Service</th>
-              <th>Confidence</th>
-              <th>Action</th>
-              <th>LLM</th>
-              <th>Reason</th>
-              <th>Latency</th>
+              <th>Decision</th>
+              <th style="width: 28px;"></th>
             </tr>
           </thead>
           <tbody id="history-tbody">

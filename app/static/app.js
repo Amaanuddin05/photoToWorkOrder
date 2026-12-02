@@ -650,123 +650,218 @@
       if (!resp.ok) return;
 
       const decisions = await resp.json();
+      state.lastDecisions = decisions;
       renderHistoryTable(decisions);
     } catch (err) {
       console.warn("Failed to load decision history:", err);
     }
   }
 
-  function renderHistoryTable(decisions) {
-    while (els.historyTbody.firstChild) {
-      els.historyTbody.removeChild(els.historyTbody.firstChild);
-    }
+  // Recent decisions: compact rows; click a row to open details (scores, intent, LLM, photo)
+  const openDecisions = new Set();
+  const detailCache = new Map();
 
+  function actionBadge(action) {
+    const b = document.createElement("span");
+    b.className = "action-badge";
+    if (action === "auto_create") { b.textContent = "Auto-create"; b.classList.add("badge-auto-create"); }
+    else if (action === "no_action") { b.textContent = "No action"; b.classList.add("badge-no-action"); }
+    else { b.textContent = "Draft"; b.classList.add("badge-draft"); }
+    return b;
+  }
+
+  function renderHistoryTable(decisions) {
+    els.historyTbody.replaceChildren();
     if (!decisions || decisions.length === 0) {
       els.historyTable.style.display = "none";
       els.historyEmpty.style.display = "block";
       return;
     }
-
     els.historyTable.style.display = "table";
     els.historyEmpty.style.display = "none";
 
     decisions.forEach((row) => {
       const tr = document.createElement("tr");
+      tr.className = "dec-row";
+      tr.tabIndex = 0;
+      tr.setAttribute("aria-expanded", String(openDecisions.has(row.id)));
 
-      // 0. Decision id
-      tr.appendChild(el("td", `#${row.id}`, "num"));
-
-      // 1. Time
-      const tdTime = document.createElement("td");
-      const timeVal = row.created_at || row.createdAt;
-      if (timeVal) {
-        try {
-          const d = new Date(timeVal);
-          tdTime.textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-          tdTime.title = d.toLocaleString();
-        } catch (_) {
-          tdTime.textContent = String(timeVal);
-        }
+      // Photo thumbnail
+      const tdImg = document.createElement("td");
+      if (row.photo_url) {
+        const img = document.createElement("img");
+        img.className = "dec-thumb";
+        img.src = row.photo_url;
+        img.alt = "";
+        img.loading = "lazy";
+        tdImg.appendChild(img);
       } else {
-        tdTime.textContent = "-";
+        tdImg.appendChild(el("div", "no photo", "dec-thumb none"));
       }
-      tr.appendChild(tdTime);
+      tr.appendChild(tdImg);
 
-      // 1b. Source (console / radio / api)
-      tr.appendChild(el("td", row.source || "api"));
+      // Post: description + meta line
+      const tdPost = document.createElement("td");
+      const desc = (row.description || "").trim();
+      const dEl = el("div", desc || "(no description)", "dec-desc");
+      dEl.title = desc;
+      tdPost.appendChild(dEl);
+      const when = row.created_at ? new Date(row.created_at) : null;
+      const lat = typeof row.latency_ms === "number" ? ` · ${(row.latency_ms / 1000).toFixed(2)} s` : "";
+      tdPost.appendChild(el("div", `#${row.id} · ${when ? when.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"} · ${row.source || "api"}${lat}`, "dec-meta"));
+      tr.appendChild(tdPost);
 
-      // 2. Description (truncated, full text on hover)
-      const tdDesc = document.createElement("td");
-      tdDesc.className = "td-desc";
-      const descVal = row.description ? row.description.trim() : "";
-      if (descVal) {
-        tdDesc.textContent = descVal.length > 35 ? `${descVal.substring(0, 35)}...` : descVal;
-        tdDesc.title = descVal;
-      } else {
-        tdDesc.textContent = "(none)";
-        tdDesc.title = "No description provided";
+      // Service
+      tr.appendChild(el("td", row.action === "no_action" ? "—" : (row.top_service_title || "—"), "dec-svc"));
+
+      // Decision: action badge + confidence + LLM chip
+      const tdDec = document.createElement("td");
+      tdDec.appendChild(actionBadge(row.action));
+      const sub = el("div", `conf ${fmtPct(row.confidence)}`, "dec-conf");
+      if (row.llm) {
+        sub.appendChild(document.createTextNode(" "));
+        const chip = el("span", row.llm.error ? "LLM failed" : `LLM $${(row.llm.cost_usd || 0).toFixed(4)}`, row.llm.error ? "llm-badge err" : "llm-badge");
+        chip.title = row.llm.error ? `LLM call failed: ${row.llm.error}` : `${row.llm.served_model || row.llm.model}: ${row.llm.input_tokens} in / ${row.llm.output_tokens} out tokens`;
+        sub.appendChild(chip);
       }
-      tr.appendChild(tdDesc);
+      tdDec.appendChild(sub);
+      tr.appendChild(tdDec);
 
-      // 3. Suggested Service
-      const tdSuggested = document.createElement("td");
-      const topTitle = row.top_service_title || row.topServiceTitle;
-      const topId = row.top_service_id != null ? row.top_service_id : row.topServiceId;
-      tdSuggested.textContent = topTitle || (topId ? `Service #${topId}` : "-");
-      tr.appendChild(tdSuggested);
+      const tdChev = document.createElement("td");
+      tdChev.appendChild(el("span", "›", "dec-chev"));
+      tr.appendChild(tdChev);
 
-      // 4. Confidence
-      tr.appendChild(el("td", fmtPct(row.confidence)));
-
-      // 6. Action Badge
-      const tdAction = document.createElement("td");
-      const actionBadge = document.createElement("span");
-      actionBadge.className = "action-badge";
-      if (row.action === "auto_create") {
-        actionBadge.textContent = "Auto-create";
-        actionBadge.classList.add("badge-auto-create");
-      } else if (row.action === "no_action") {
-        actionBadge.textContent = "No action";
-        actionBadge.classList.add("badge-no-action");
-      } else {
-        actionBadge.textContent = "Draft";
-        actionBadge.classList.add("badge-draft");
-      }
-      tdAction.appendChild(actionBadge);
-      tr.appendChild(tdAction);
-
-      // 6b. LLM review: cost, or why the call failed
-      const tdLlm = document.createElement("td");
-      const l = row.llm;
-      if (l) {
-        const b = el("span", l.error ? "LLM failed" : `$${(l.cost_usd || 0).toFixed(4)}`, l.error ? "llm-badge err" : "llm-badge");
-        b.title = l.error
-          ? `LLM call failed: ${l.error}`
-          : `${l.served_model || l.model}\n${l.input_tokens} in / ${l.output_tokens} out tokens\n≈ $${(l.cost_usd || 0).toFixed(6)}\n${l.intent || ""} · ${l.service || ""} (${l.confidence || ""})${l.promoted ? " → promoted to auto" : ""}`;
-        tdLlm.appendChild(b);
-      } else {
-        tdLlm.textContent = "-";
-      }
-      tr.appendChild(tdLlm);
-
-      // 6c. Reason (full text on hover)
-      const reason = row.reason || "";
-      const tdReason = el("td", reason.length > 80 ? reason.slice(0, 80) + "…" : reason || "-", "td-reason");
-      tdReason.title = reason;
-      tr.appendChild(tdReason);
-
-      // 7. Latency in seconds
-      const tdLatency = document.createElement("td");
-      const lat = row.latency_ms != null ? row.latency_ms : row.latencyMs;
-      if (typeof lat === "number") {
-        tdLatency.textContent = `${(lat / 1000).toFixed(2)}s`;
-      } else {
-        tdLatency.textContent = "-";
-      }
-      tr.appendChild(tdLatency);
+      const toggle = () => {
+        if (openDecisions.has(row.id)) openDecisions.delete(row.id); else openDecisions.add(row.id);
+        renderHistoryTable(state.lastDecisions || decisions);
+      };
+      tr.addEventListener("click", toggle);
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
 
       els.historyTbody.appendChild(tr);
+      if (openDecisions.has(row.id)) {
+        tr.classList.add("open");
+        const dtr = document.createElement("tr");
+        dtr.className = "dec-detail";
+        const td = document.createElement("td");
+        td.colSpan = 5;
+        td.appendChild(el("div", "Loading…", "dec-meta"));
+        dtr.appendChild(td);
+        els.historyTbody.appendChild(dtr);
+        loadDecisionDetail(row.id).then((d) => {
+          td.replaceChildren(d ? decisionDetailView(d) : el("div", "Could not load details", "dec-meta"));
+        });
+      }
     });
+  }
+
+  async function loadDecisionDetail(id) {
+    if (detailCache.has(id)) return detailCache.get(id);
+    try {
+      const r = await fetch(`/v1/decisions/${id}`, { headers: getHeaders() });
+      if (!r.ok) return null;
+      const d = await r.json();
+      detailCache.set(id, d);
+      return d;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function decisionDetailView(d) {
+    const grid = el("div", null, "dec-detail-grid");
+
+    // Left: photo
+    const left = document.createElement("div");
+    if (d.photo_url) {
+      const img = document.createElement("img");
+      img.className = "dec-photo";
+      img.src = d.photo_url;
+      img.alt = "Post photo";
+      img.addEventListener("click", (e) => { e.stopPropagation(); window.open(d.photo_url, "_blank"); });
+      left.appendChild(img);
+    } else {
+      left.appendChild(el("div", "No photo stored for this decision (text-only, or posted before photos were kept)", "dec-nophoto"));
+    }
+    if (d.description) {
+      left.appendChild(el("div", "Description", "dec-sub"));
+      left.appendChild(el("div", d.description, ""));
+    }
+    if (d.location) {
+      left.appendChild(el("div", "Location", "dec-sub"));
+      left.appendChild(el("div", d.location, ""));
+    }
+    grid.appendChild(left);
+
+    // Right: details
+    const right = document.createElement("div");
+    const t = document.createElement("table");
+    t.className = "kv-table";
+    const tb = document.createElement("tbody");
+    const add = (k, v, cls) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("th", k));
+      tr.appendChild(el("td", v, cls));
+      tb.appendChild(tr);
+    };
+    const labels = { auto_create: "Auto-create", draft: "Draft", no_action: "No action" };
+    add("Status", `${labels[d.action] || d.action}${d.would_be_action && d.would_be_action !== d.action ? ` (would be ${labels[d.would_be_action] || d.would_be_action})` : ""} · decision #${d.id} · ${d.source || "api"}`);
+    if (d.action !== "no_action") add("Service", d.top_service_title || "—");
+    const [cT, cC] = passFail(d.confidence, 0.4, "auto threshold"); add("Confidence", cT, cC);
+    const [gT, gC] = passFail(d.gap, 0.1, "gap threshold"); add("Gap to #2", gT, gC);
+    const tg = d.text_guard;
+    if (tg && typeof tg.score === "number") {
+      const [tT, tC] = passFail(tg.score, tg.auto_min, `auto min, floor ${tg.no_action_floor}`); add("Text match", tT, tC);
+    }
+    const t1 = (d.text_top[0] || {}).service, i1 = (d.image_top[0] || {}).service;
+    if (t1 || i1) add("Text #1 / Photo #1", `${t1 || "—"} / ${i1 || "—"}`);
+    if (d.agree === true || d.agree === false) add("Agreement", `${d.agree ? "yes" : "no"} · strictness ${d.agree_mode || "strict"}`, d.agree ? "ok" : "bad");
+    if (d.intent) {
+      const names = { issue: "Issue report", done: "Work completed", other: "Not maintenance" };
+      add("Intent", `${names[d.intent.label] || d.intent.label} (${fmtPct(d.intent.prob)})${d.intent.acted ? " · blocked the work order" : ""}`, d.intent.acted ? "bad" : "");
+    }
+    const l = d.llm;
+    if (l) {
+      add("LLM", `${l.served_model || l.model}${l.trigger ? ` · trigger: ${l.trigger}` : ""}`);
+      if (l.error) add("LLM result", `failed: ${l.error}`, "bad");
+      else {
+        add("LLM verdict", `intent ${l.intent || "—"} · ${l.service || "—"} (${l.confidence || "—"}) · photo ${l.photo_matches ? "matches" : "does not match"}${l.promoted ? " · promoted to auto" : ""}`, l.promoted ? "ok" : "");
+        add("LLM usage", `${l.input_tokens || 0} in / ${l.output_tokens || 0} out tokens · ≈ $${(l.cost_usd || 0).toFixed(6)} · ${((l.latency_ms || 0) / 1000).toFixed(1)} s`);
+      }
+    }
+    add("Reason", d.reason || "—", "muted");
+    const tm = d.timings || {};
+    if (tm.total_ms != null) {
+      add("Latency", `${(tm.total_ms / 1000).toFixed(2)} s (text ${Math.round(tm.text_ms || 0)} ms · photo ${Math.round(tm.image_ms || 0)} ms${tm.llm_ms ? ` · LLM ${Math.round(tm.llm_ms)} ms` : ""})`);
+    }
+    t.appendChild(tb);
+    right.appendChild(t);
+
+    // Candidate scores
+    const cands = (d.candidates || []).slice().sort((a, b) => (b.confidence || 0) - (a.confidence || 0)).slice(0, 5);
+    if (cands.length) {
+      right.appendChild(el("div", "Top candidates", "dec-sub"));
+      const ct = document.createElement("table");
+      ct.className = "scores-table";
+      ct.innerHTML = '<thead><tr><th>Service</th><th class="num">Confidence</th><th class="num">Text score</th><th class="num">Text rank</th><th class="num">Photo rank</th></tr></thead>';
+      const cb = document.createElement("tbody");
+      cands.forEach((c) => {
+        const tr = document.createElement("tr");
+        const name = el("td", c.service || "—");
+        if (l && !l.error && l.service === c.service) name.appendChild(el("span", "LLM pick", "tag"));
+        tr.appendChild(name);
+        tr.appendChild(el("td", fmtPct(c.confidence), "num"));
+        tr.appendChild(el("td", fmt(c.text_score, 3), "num"));
+        tr.appendChild(el("td", fmtRank(c.text_rank), "num"));
+        tr.appendChild(el("td", fmtRank(c.image_rank), "num"));
+        cb.appendChild(tr);
+      });
+      ct.appendChild(cb);
+      right.appendChild(ct);
+    }
+    grid.appendChild(right);
+    grid.addEventListener("click", (e) => e.stopPropagation());
+    return grid;
   }
 
   els.refreshHistoryBtn.addEventListener("click", () => {
