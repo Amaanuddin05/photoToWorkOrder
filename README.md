@@ -226,6 +226,9 @@ Claude gets the photo (max side `LLM_IMAGE_MAX_SIDE`), the description and the c
 a `high`-confidence pick whose photo matches (and is not a safety / always-draft service) -> `auto_create`;
 anything else stays a draft with Claude's suggestion. Errors never break the pipeline (`llm.error`).
 
+- `LLM_ALWAYS_DRAFT_SERVICES` (JSON list of service titles, default `[]` = nothing blocked): the LLM may suggest
+  these but never auto-creates them; the post stays a draft ("stays draft (service is in
+  LLM_ALWAYS_DRAFT_SERVICES)"). `ALWAYS_DRAFT_SERVICES` still applies on top.
 - Settings: `ANTHROPIC_API_KEY` (required, never logged), `LLM_MODEL=claude-sonnet-5-5` (UI can pick
   `claude-opus-5-5` / `claude-haiku-5-5`), `LLM_PRICING` ($ per million tokens), `LLM_TIMEOUT_SECONDS=30`.
 - Sonnet 5.5 / Opus 5.5 calls use server-side refusal fallbacks (`fallbacks="default"`).

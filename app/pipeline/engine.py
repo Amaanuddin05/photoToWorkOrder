@@ -390,7 +390,8 @@ async def process_post(
                 pool=pool,
             )
             llm["trigger"] = "+".join(t for t, on in (("intent", intent_unsure), ("draft", draft_skip is None)) if on)
-            blocked = list(settings.always_draft_services_list) + list(settings.safety_services_list)
+            # Services the LLM must leave as drafts (LLM_ALWAYS_DRAFT_SERVICES + ALWAYS_DRAFT_SERVICES)
+            blocked = list(settings.always_draft_services_list) + list(settings.llm_always_draft_list)
             if intent_unsure and apply_intent_review(result, llm):
                 pass
             elif draft_skip is None:

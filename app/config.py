@@ -138,6 +138,10 @@ class Settings(BaseSettings):
                         ' "claude-opus-4-8": {"input": 5.0, "output": 25.0},'
                         ' "claude-haiku-5-5": {"input": 0.10, "output": 0.50}}')
     LLM_TIMEOUT_SECONDS: float = 30.0
+    # JSON list of service titles the LLM may suggest but never promote to auto_create: such posts stay drafts
+    # for a human, e.g. '["Emergency Response & Area Securing"]'. Default [] = the LLM may promote any service
+    # (ALWAYS_DRAFT_SERVICES still applies on top).
+    LLM_ALWAYS_DRAFT_SERVICES: str = "[]"
     LLM_IMAGE_MAX_SIDE: int = 768
     # Also ask the LLM about the intent when the intent gate is unsure: it predicted done/other below
     # INTENT_MIN_PROB (so it did not act), or it predicted issue with P(issue) below this value.
@@ -192,6 +196,13 @@ class Settings(BaseSettings):
             return json.loads(self.LLM_ALLOWED_MODELS)
         except Exception:
             return [self.LLM_MODEL]
+
+    @property
+    def llm_always_draft_list(self) -> list[str]:
+        try:
+            return list(json.loads(self.LLM_ALWAYS_DRAFT_SERVICES))
+        except Exception:
+            return []
 
     @property
     def llm_pricing(self) -> dict[str, dict[str, float]]:

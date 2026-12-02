@@ -277,11 +277,13 @@ def apply_review(result: Any, llm: dict[str, Any], *, auto_create_enabled: bool,
                 lst.insert(0, src)
                 del lst[3:]
 
-    promote = (llm.get("confidence") == "high" and llm.get("photo_matches")
-               and pick not in blocked_services)
+    sure = llm.get("confidence") == "high" and llm.get("photo_matches")
+    promote = sure and pick not in blocked_services
     summary = f"llm: {pick} ({llm.get('confidence')}, photo {'matches' if llm.get('photo_matches') else 'does not match'}) - {llm.get('reason')}"
     if not promote:
-        result.reason = f"{summary} | stays draft | was: {result.reason}"
+        why = "service is in LLM_ALWAYS_DRAFT_SERVICES" if sure else "not confident enough to auto-create"
+        llm["held_for_review"] = bool(sure)
+        result.reason = f"{summary} | stays draft ({why}) | was: {result.reason}"
         return
     llm["promoted"] = True
     result.would_be_action = "auto_create"
